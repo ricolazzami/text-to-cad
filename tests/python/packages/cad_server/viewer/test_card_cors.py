@@ -1,11 +1,16 @@
 """The engine's one cross-origin allowance: a CAD card whose host carries none of its calls back
 (``apps/mcp``'s direct transport) reads the engine from its sandbox's origin with the link its
 launch carries, as a Bearer credential. That request, and its preflight, are answered with the card's
-origin; nothing else is -- not the cookie, not a link in the URL, not the user's token, not ``/mcp``."""
+origin; nothing else is -- not the cookie, not the user's token, not ``/mcp`` -- save the app module
+a card's shell imports directly when its host refuses a blob import (``GET /app?token=<link>``)."""
 from __future__ import annotations
 
 import http.client
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from cad_server.viewer.engine_app import sign
 
@@ -65,6 +70,30 @@ class CardCorsTest(unittest.TestCase):
                 self.assertEqual(self.cors(headers), {"access-control-allow-origin": origin,
                                                       "access-control-expose-headers": "content-length, content-range, etag"})
                 self.assertNotIn("set-cookie", headers)
+
+    def test_the_app_module_can_be_imported_from_a_card_whose_link_is_in_the_url(self) -> None:
+        # A module script cannot send an Authorization header, and a host whose CSP refuses a
+        # blob import imports the engine's app module directly with the launch link in the URL.
+        with tempfile.TemporaryDirectory(prefix="cad-app-") as folder:
+            (Path(folder) / "app.js").write_text("export {};\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"CAD_MCP_APP_DIR": folder}):
+                link = self.app.link()
+                for origin in (CARD, "null"):
+                    with self.subTest(origin=origin):
+                        status, headers = self.ask("GET", f"/app?token={link}", {"Origin": origin})
+                        self.assertEqual(status, 200, headers)
+                        self.assertEqual(self.cors(headers), {
+                            "access-control-allow-origin": origin,
+                            "access-control-expose-headers": "content-length, content-range, etag"})
+                        self.assertNotIn("access-control-allow-credentials", headers)
+                # The user's token and a cookie are not the card's link: no module allowance.
+                for name, path, headers in (
+                    ("the user's token", f"/app?token={self.app.token}", {"Origin": CARD}),
+                    ("a cookie", "/app", {"Origin": CARD, "Cookie": f"{self.app.cookie}={sign(self.app.token, 'session', 600)}"}),
+                ):
+                    with self.subTest(credential=name):
+                        _, answer = self.ask("GET", path, headers)
+                        self.assertEqual(self.cors(answer), {})
 
     def test_every_other_cross_origin_request_or_preflight_gets_no_allowance(self) -> None:
         link = self.app.link()

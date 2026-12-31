@@ -141,9 +141,29 @@ export async function viaEngine(launch: Pick<Launch, 'browser' | 'engine'>, fetc
   return response.text();
 }
 
+/** The engine's app module at a card's launch link, or null: the app is the same origin as the launch. */
+export function appModuleUrl(launch: Pick<Launch, 'browser' | 'engine'>): string | null {
+  try {
+    const page = new URL(String(launch.browser));
+    const origin = new URL(String(launch.engine)).origin;
+    const link = page.origin === origin ? page.searchParams.get('token') : null;
+    return link ? `${origin}${APP_ROUTE}?token=${encodeURIComponent(link)}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A module import a host refused before the module ran (CSP does not allow its URL, CORS refused it,
+ *  or its origin is unreachable): another URL for the same code may still load. */
+function importRefused(error: unknown): boolean {
+  return error instanceof TypeError
+    && /dynamically imported module|module script failed|error loading dynamically imported module|Failed to fetch/i.test(error.message);
+}
+
 /** The engine's CAD app, read and imported: its module starts it on `globalThis.__cadShell`. */
 export async function loadApp(shell: Pick<CadShell, 'bridge' | 'launch' | 'result'>,
-  read: { tunnel?: typeof viaTunnel; engine?: typeof viaEngine } = {}): Promise<void> {
+  read: { tunnel?: typeof viaTunnel; engine?: typeof viaEngine; direct?: (url: string) => Promise<unknown>;
+    blob?: (url: string) => Promise<unknown> } = {}): Promise<void> {
   const token = appCapability(shell.result, shell.bridge.hostContext);
   let code: string;
   try {
@@ -154,7 +174,15 @@ export async function loadApp(shell: Pick<CadShell, 'bridge' | 'launch' | 'resul
     code = await (read.engine ?? viaEngine)(shell.launch);
   }
   const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-  await import(/* @vite-ignore */ url);
+  try {
+    await (read.blob ?? ((module: string) => import(/* @vite-ignore */ module)))(url);
+  } catch (error) {
+    // A host whose CSP refuses a blob module import (Antigravity's sandbox does) imports the app
+    // module directly from the engine, with the launch's link in the URL (GET /app?token=).
+    const direct = importRefused(error) ? appModuleUrl(shell.launch) : null;
+    if (!direct) throw error;
+    await (read.direct ?? ((module: string) => import(/* @vite-ignore */ module)))(direct);
+  }
 }
 
 /** The notice's look (`notice.css`), once in the page: the shell has no stylesheet of its own. */

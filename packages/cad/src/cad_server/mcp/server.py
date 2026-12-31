@@ -536,7 +536,11 @@ class Server:
         if self.tabs or self.text or not self._engine_origin:
             return RESOURCE_META
         csp = RESOURCE_META["ui"]["csp"]
-        return {"ui": {**RESOURCE_META["ui"], "csp": {**csp, "connectDomains": [*csp["connectDomains"], self._engine_origin]}}}
+        return {"ui": {**RESOURCE_META["ui"], "csp": {
+            **csp,
+            "connectDomains": [*csp["connectDomains"], self._engine_origin],
+            "resourceDomains": [*csp["resourceDomains"], self._engine_origin],
+        }}}
 
     def _initialize(self, params: dict[str, Any]) -> dict[str, Any]:
         from cad_server import __version__

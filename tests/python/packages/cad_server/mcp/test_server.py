@@ -770,12 +770,17 @@ class InlineServerTest(_Session):
         for listed in (server.handle("resources/list", {}, None)["resources"][0],
                        server.handle("resources/read", {"uri": uri}, None)["contents"][0]):
             self.assertEqual(listed["_meta"]["ui"]["csp"]["connectDomains"], ["data:", "blob:", "http://127.0.0.1:3245"])
+            self.assertEqual(listed["_meta"]["ui"]["csp"]["resourceDomains"], ["data:", "blob:", "http://127.0.0.1:3245"])
         self.assertEqual(self.server.handle("resources/list", {}, None)["resources"][0]["_meta"]["ui"]["csp"]["connectDomains"],
+                         ["data:", "blob:"])
+        self.assertEqual(self.server.handle("resources/list", {}, None)["resources"][0]["_meta"]["ui"]["csp"]["resourceDomains"],
                          ["data:", "blob:"])
         # A host that shows tabs is served what it was, engine or not: its card always has its channel.
         tabs = Server(page=self.server.page, recents=self.server.recents, engine_origin="http://127.0.0.1:3245")
         greet(tabs, CODEX, launcher=CODEX_APP)
         self.assertEqual(tabs.handle("resources/list", {}, None)["resources"][0]["_meta"]["ui"]["csp"]["connectDomains"],
+                         ["data:", "blob:"])
+        self.assertEqual(tabs.handle("resources/list", {}, None)["resources"][0]["_meta"]["ui"]["csp"]["resourceDomains"],
                          ["data:", "blob:"])
 
     def test_a_mounted_view_warms_the_engine_s_meshing_pool_where_the_kernel_reads_it(self) -> None:

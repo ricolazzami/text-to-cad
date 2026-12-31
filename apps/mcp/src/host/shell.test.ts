@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { HostError } from './bridge';
-import { APP_ROUTE, Unconnected, loadApp, unconnected, viaEngine, viaTunnel } from './shell';
+import { APP_ROUTE, Unconnected, appModuleUrl, loadApp, unconnected, viaEngine, viaTunnel } from './shell';
 
 const encode = (text: string) => btoa(text);
 
@@ -92,6 +92,31 @@ it('a call CAD\'s server refuses for the shell\'s capability is the can\'t-conne
     'This view was opened before CAD restarted, so it can\'t connect. Ask your agent to show the model again, or open it in your browser.');
   expect(root.querySelector('a.cad-notice-button')?.getAttribute('href')).toBe(launch.browser);
   expect(root.textContent).not.toContain('Only a CAD view');
+});
+
+it('the app module is imported directly with the launch link when the host refuses a blob import', async () => {
+  const launch = { browser: 'http://127.0.0.1:3245/abc?token=day-link', engine: 'http://127.0.0.1:3245' };
+  expect(appModuleUrl(launch)).toBe('http://127.0.0.1:3245/app?token=day-link');
+  expect(appModuleUrl({ browser: 'http://elsewhere/abc?token=day-link', engine: 'http://127.0.0.1:3245' })).toBeNull();
+  expect(appModuleUrl({ browser: 'http://127.0.0.1:3245/abc', engine: 'http://127.0.0.1:3245' })).toBeNull();
+  const direct: string[] = [];
+  const tunnel = vi.fn(async () => btoa('void 0'));
+  const blob = async () => { throw new TypeError('Failed to fetch dynamically imported module: blob:http://127.0.0.1:3245/app'); };
+  await loadApp({ bridge: { hostContext: {} } as any, launch, result: {} }, {
+    direct: async url => { direct.push(url); }, blob, tunnel,
+  });
+  expect(tunnel).toHaveBeenCalledOnce();
+  expect(direct).toEqual(['http://127.0.0.1:3245/app?token=day-link']);
+});
+
+it('a blob import another failure is thrown, not answered by another module URL', async () => {
+  const launch = { browser: 'http://127.0.0.1:3245/abc?token=day-link', engine: 'http://127.0.0.1:3245' };
+  const tunnel = vi.fn(async () => btoa('void 0'));
+  const direct = vi.fn();
+  const blob = async () => { throw new Error('app failed to start'); };
+  await expect(loadApp({ bridge: { hostContext: {} } as any, launch, result: {} }, { direct, blob, tunnel }))
+    .rejects.toThrow('app failed to start');
+  expect(direct).not.toHaveBeenCalled();
 });
 
 it('Cursor\'s shell takes its capability from the tool that launched it, the launch\'s own metadata first', async () => {

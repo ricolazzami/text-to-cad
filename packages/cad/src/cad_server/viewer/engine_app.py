@@ -102,9 +102,11 @@ TOKEN_NEEDED_PAGE = (_PAGE_HEAD + "<h1>This browser can't open CAD yet.</h1>" + 
 # engine from its own sandbox's origin, with the link its launch carries as a Bearer credential.
 # That one case is answered with the card's origin's CORS allowance (``EngineApp._card``): a link in
 # the Authorization header -- which a browser never attaches by itself, so only a page already holding
-# the link can send it -- and nothing that rides by itself or in a URL: not the cookie (no
-# Access-Control-Allow-Credentials is ever sent, so a cross-origin read never carries it), not a link
-# in the query, not the user's token (a native client's, which needs no CORS), and never ``/mcp``.
+# the link can send it -- and nothing that rides by itself: not the cookie (no
+# Access-Control-Allow-Credentials is ever sent, so a cross-origin read never carries it), not the
+# user's token (a native client's, which needs no CORS), and never ``/mcp``. The one URL-link exception
+# is the app module (``GET /app?token=<link>``): a module script cannot send an Authorization header,
+# and a host whose CSP refuses a blob module import imports the engine's module directly.
 # The bind stays loopback, and the Host and token gates run first.
 CARD_METHODS = ('GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE')
 CARD_HEADERS = ('authorization', 'content-type', 'range', 'if-range', 'x-cad-viewer')
@@ -442,7 +444,13 @@ class EngineApp:
                 return self._refused(request, response, True)
             return response.send_json(403, {'error': 'cross-origin request refused'})
         origin = _card_origin(request)
-        if origin and bearer and standing(self.token, 'link', bearer) == 'ok':
+        # A card's API call names its link as a Bearer credential. The app module is also a
+        # module import (``GET /app?token=``): a module script cannot set a header, and a host
+        # whose CSP refuses a blob import reads the app from the engine directly. Only ``/app``
+        # gets this allowance; every other route keeps the card's header-only rule.
+        module_import = (request.path == '/app' and request.method == 'GET'
+                         and standing(self.token, 'link', request.query.get('token', '')) == 'ok')
+        if origin and (bearer and standing(self.token, 'link', bearer) == 'ok' or module_import):
             response.also = (*response.also, *self._card(origin))
         with self.lock:
             self.active_requests += 1
